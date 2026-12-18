@@ -32,7 +32,8 @@ Route::middleware(['auth', EnsureUserIsActive::class])->group(function () {
     Route::resource('senders', SenderController::class);
     Route::resource('contacts', ContactController::class);
 
-    // Pengiriman Barang
+    // Pengiriman Barang (cetak label massal harus didaftarkan sebelum resource agar tidak dianggap {shipment})
+    Route::get('shipments/print-labels', [ShipmentPrintController::class, 'labels'])->name('shipments.print-labels');
     Route::resource('shipments', ShipmentController::class);
     Route::get('shipments/{shipment}/print/{type}', [ShipmentPrintController::class, 'show'])
         ->whereIn('type', ['form', 'label', 'envelope'])->name('shipments.print');

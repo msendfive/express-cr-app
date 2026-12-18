@@ -11,6 +11,9 @@ class PrintTemplate extends Model
     /** Ukuran kertas dalam mm (lebar, tinggi) — null berarti ukuran bebas. */
     public const PAPERS = ['A4' => [210, 297], 'A5' => [148, 210], 'Letter' => [216, 279], 'Legal' => [216, 356], 'Custom' => null];
 
+    /** Ukuran halaman untuk label bersusunan: mengikuti susunan (kertas gulungan / continuous) atau lembar A4 potret. */
+    public const SHEET_PAGES = ['auto' => 'Mengikuti susunan (gulungan / continuous)', 'A4' => 'Lembar A4 potret'];
+
     /**
      * Semua isian yang bisa dicetak, urut sesuai tampilan editor: kunci => [kelompok, judul].
      * Satu isian = satu data (tidak ada yang digabung), tersedia untuk formulir, label, dan amplop.
@@ -130,6 +133,8 @@ class PrintTemplate extends Model
         return [
             'fields' => 'array', 'with_captions' => 'boolean', 'for_direct' => 'boolean',
             'offset_x' => 'float', 'offset_y' => 'float', 'width_mm' => 'float', 'height_mm' => 'float',
+            'sheet_cols' => 'integer', 'sheet_rows' => 'integer',
+            'gap_x' => 'float', 'gap_y' => 'float', 'margin_left' => 'float', 'margin_top' => 'float',
         ];
     }
 
@@ -275,9 +280,105 @@ class PrintTemplate extends Model
         return $this->orientation === 'landscape' ? [(float) $std[1], (float) $std[0]] : [(float) $std[0], (float) $std[1]];
     }
 
+    /** Jumlah kolom label per baris (minimal 1). */
+    public function cols(): int
+    {
+        return max(1, (int) $this->sheet_cols);
+    }
+
+    /** Jumlah baris label per lembar (minimal 1). */
+    public function rows(): int
+    {
+        return max(1, (int) $this->sheet_rows);
+    }
+
+    /** Jumlah label dalam satu halaman cetak. */
+    public function perSheet(): int
+    {
+        return $this->isGrid() ? $this->cols() * $this->rows() : 1;
+    }
+
+    /** Label bersusunan: lebih dari satu label per halaman (hanya jenis label). */
+    public function isGrid(): bool
+    {
+        return $this->type === 'label' && ($this->cols() > 1 || $this->rows() > 1);
+    }
+
+    /**
+     * Ukuran blok label yang dipakai susunan (mm), dihitung dari margin kiri/atas: lebar dan tinggi semua label
+     * ditambah jarak antar label. Dipakai untuk memeriksa apakah susunan muat di lembar A4.
+     *
+     * @return array{0: float, 1: float}
+     */
+    public function footprint(): array
+    {
+        [$w, $h] = $this->dimensions();
+        $c = $this->cols();
+        $r = $this->rows();
+
+        return [
+            round((float) $this->margin_left + $c * $w + ($c - 1) * (float) $this->gap_x, 1),
+            round((float) $this->margin_top + $r * $h + ($r - 1) * (float) $this->gap_y, 1),
+        ];
+    }
+
+    /**
+     * Ukuran satu halaman cetak (mm). Label tunggal = ukuran label. Susunan A4 = 210 × 297.
+     * Susunan "auto" (gulungan): lebar = margin kiri + kanan + semua label + jarak antar kolom;
+     * tinggi = margin atas + tiap baris label beserta celah di bawahnya, jadi satu halaman = satu langkah umpan kertas.
+     *
+     * @return array{0: float, 1: float}
+     */
+    public function sheetDimensions(): array
+    {
+        if (! $this->isGrid()) {
+            return $this->dimensions();
+        }
+
+        if ($this->sheet_page === 'A4') {
+            return [210.0, 297.0];
+        }
+
+        [$w, $h] = $this->dimensions();
+        $c = $this->cols();
+        $r = $this->rows();
+
+        return [
+            round(2 * (float) $this->margin_left + $c * $w + ($c - 1) * (float) $this->gap_x, 1),
+            round((float) $this->margin_top + $r * ($h + (float) $this->gap_y), 1),
+        ];
+    }
+
+    /**
+     * Pojok kiri atas label ke-$slot (mulai 0, urut kiri ke kanan lalu ke bawah) di dalam halaman, dalam mm.
+     *
+     * @return array{0: float, 1: float}
+     */
+    public function cellOrigin(int $slot): array
+    {
+        if (! $this->isGrid()) {
+            return [0.0, 0.0];
+        }
+
+        [$w, $h] = $this->dimensions();
+        $col = $slot % $this->cols();
+        $row = intdiv($slot, $this->cols());
+
+        return [
+            round((float) $this->margin_left + $col * ($w + (float) $this->gap_x), 2),
+            round((float) $this->margin_top + $row * ($h + (float) $this->gap_y), 2),
+        ];
+    }
+
     /** Nilai untuk CSS @page size. */
     public function pageSize(): string
     {
+        if ($this->isGrid()) {
+            [$sw, $sh] = $this->sheetDimensions();
+
+            return round($sw, 1).'mm '.round($sh, 1).'mm';
+        }
+
         if ((self::PAPERS[$this->paper] ?? null) === null) {
             [$w, $h] = $this->dimensions();
 

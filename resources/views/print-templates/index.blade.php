@@ -97,6 +97,30 @@
                     <div class="field js-custom"><label>Tinggi (mm)</label><input class="input" type="number" step="0.1" min="20" max="1000" name="height_mm" value="{{ old('height_mm', $template->height_mm) }}"></div>
                     <div class="field"><label>Geser semua ke kanan (mm)</label><input class="input" type="number" step="0.1" min="-50" max="50" name="offset_x" value="{{ old('offset_x', $template->offset_x) }}"></div>
                     <div class="field"><label>Geser semua ke bawah (mm)</label><input class="input" type="number" step="0.1" min="-50" max="50" name="offset_y" value="{{ old('offset_y', $template->offset_y) }}"></div>
+                    @if ($type === 'label')
+                        <style>
+                            .gp-box{position:relative;background:#fff;border:1px solid #94a3b8;margin:10px 0 6px}
+                            .gp-cell{position:absolute;border:1px dashed #64748b;background:#eff6ff;font-size:11px;display:flex;align-items:center;justify-content:center;color:#334155}
+                        </style>
+                        <div class="field full">
+                            <label>Susunan lembar label</label>
+                            <div class="hint">Ukuran kertas di atas adalah ukuran <strong>satu label</strong>. Isi bagian ini bila satu baris kertas memuat beberapa label (mis. 2 label per baris); tiap label diisi pengiriman berbeda saat memakai &quot;Cetak label terpilih&quot; di Daftar Pengiriman. Biarkan 1 × 1 untuk satu label per halaman.</div>
+                        </div>
+                        <div class="field"><label>Label per baris (kolom)</label><input class="input" type="number" step="1" min="1" max="6" name="sheet_cols" value="{{ old('sheet_cols', $template->sheet_cols ?? 1) }}"></div>
+                        <div class="field"><label>Baris per lembar</label><input class="input" type="number" step="1" min="1" max="30" name="sheet_rows" value="{{ old('sheet_rows', $template->sheet_rows ?? 1) }}"></div>
+                        <div class="field"><label>Jarak antar kolom (mm)</label><input class="input" type="number" step="0.1" min="0" max="50" name="gap_x" value="{{ old('gap_x', $template->gap_x ?? 0) }}"></div>
+                        <div class="field"><label>Jarak antar baris (mm)</label><input class="input" type="number" step="0.1" min="0" max="50" name="gap_y" value="{{ old('gap_y', $template->gap_y ?? 0) }}"></div>
+                        <div class="field"><label>Margin kiri (mm)</label><input class="input" type="number" step="0.1" min="0" max="100" name="margin_left" value="{{ old('margin_left', $template->margin_left ?? 0) }}"></div>
+                        <div class="field"><label>Margin atas (mm)</label><input class="input" type="number" step="0.1" min="0" max="100" name="margin_top" value="{{ old('margin_top', $template->margin_top ?? 0) }}"></div>
+                        <div class="field full"><label>Ukuran lembar</label>
+                            <select class="select" name="sheet_page">
+                                @foreach (\App\Models\PrintTemplate::SHEET_PAGES as $k => $lbl)<option value="{{ $k }}" @selected(old('sheet_page', $template->sheet_page ?? 'auto') === $k)>{{ $lbl }}</option>@endforeach
+                            </select>
+                            <div class="hint">Kertas gulungan / continuous: pilih &quot;Mengikuti susunan&quot;, isi jarak antar baris dengan celah antar label supaya satu halaman = satu langkah umpan kertas, dan margin atas 0. Stiker lembaran: pilih A4 dan isi margin kiri/atas serta jarak sesuai kemasan. Margin kiri juga dipakai sebagai margin kanan pada ukuran &quot;Mengikuti susunan&quot;.</div>
+                            <div class="gp-box" id="gridPrev"></div>
+                            <div class="hint" id="gridInfo"></div>
+                        </div>
+                    @endif
                     <div class="field full">
                         <label>Gambar latar (pindaian formulir / resi)</label>
                         @can('templates.manage')
@@ -236,7 +260,43 @@
             tr.title = out ? 'Posisi di luar area kertas, isian ini tidak akan tercetak' : '';
             d.textContent = (withCaps && statics.indexOf(k) < 0 ? caps[k] + ': ' : '') + (sample[k] || '');
         });
+        renderGrid();
         if (base) updateFit();
+    }
+
+    // Denah susunan lembar label (hanya jenis label): kotak bernomor = urutan pengisian.
+    function renderGrid() {
+        const box = document.getElementById('gridPrev');
+        if (!box) return;
+        const d = dims(), w = d[0], h = d[1];
+        const c = Math.max(1, Math.round(num('sheet_cols')) || 1), r = Math.max(1, Math.round(num('sheet_rows')) || 1);
+        const gx = num('gap_x'), gy = num('gap_y'), ml = num('margin_left'), mt = num('margin_top');
+        const isGrid = c > 1 || r > 1, a4 = q('sheet_page').value === 'A4';
+        const fw = ml + c * w + (c - 1) * gx, fh = mt + r * h + (r - 1) * gy;
+        const SW = !isGrid ? w : (a4 ? 210 : 2 * ml + c * w + (c - 1) * gx);
+        const SH = !isGrid ? h : (a4 ? 297 : mt + r * (h + gy));
+        const s = Math.min(300 / SW, 220 / SH);
+        box.style.width = (SW * s) + 'px';
+        box.style.height = (SH * s) + 'px';
+        box.innerHTML = '';
+        for (let i = 0; i < r; i++) {
+            for (let j = 0; j < c; j++) {
+                const cell = document.createElement('div');
+                cell.className = 'gp-cell';
+                cell.style.left = (((isGrid ? ml : 0) + j * (w + gx)) * s) + 'px';
+                cell.style.top = (((isGrid ? mt : 0) + i * (h + gy)) * s) + 'px';
+                cell.style.width = (w * s) + 'px';
+                cell.style.height = (h * s) + 'px';
+                cell.textContent = String(i * c + j + 1);
+                box.appendChild(cell);
+            }
+        }
+        const over = isGrid && a4 && (fw > 210.05 || fh > 297.05);
+        const info = document.getElementById('gridInfo');
+        info.textContent = isGrid
+            ? 'Lembar ' + r1(SW) + ' × ' + r1(SH) + ' mm, ' + (c * r) + ' label per lembar; terisi dari kiri ke kanan, lalu ke bawah.' + (over ? ' Peringatan: susunan melebihi kertas A4.' : '')
+            : 'Satu label per halaman (susunan 1 × 1).';
+        info.style.color = over ? '#b91c1c' : '';
     }
 
     function r1(v) { return Math.round(v * 10) / 10; }

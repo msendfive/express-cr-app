@@ -12,6 +12,7 @@
 
 <form method="GET" class="panel filter-panel" style="margin-bottom:20px">
     <div class="filters" style="margin-bottom:0">
+        {{ $sort->hidden() }}
         <div class="range"><input type="date" class="input" name="date_from" value="{{ $f['date_from'] }}"><span>s/d</span><input type="date" class="input" name="date_to" value="{{ $f['date_to'] }}"></div>
         <select class="select" name="expedition_id"><option value="">Ekspedisi [Semua]</option>@foreach ($expeditions as $id => $n)<option value="{{ $id }}" @selected($f['expedition_id'] == $id)>{{ $n }}</option>@endforeach</select>
         @if ($companies->count() > 1)<select class="select" name="company_id"><option value="">Perusahaan [Semua]</option>@foreach ($companies as $id => $n)<option value="{{ $id }}" @selected($f['company_id'] == $id)>{{ $n }}</option>@endforeach</select>@endif
@@ -29,8 +30,17 @@
 
 <div class="panel">
     <div class="table-wrap">
-        <table>
-            <thead><tr><th>NO. KONFIRMASI</th><th>TANGGAL</th><th>EKSPEDISI</th><th class="num">KIRIMAN</th><th class="num">PAKET</th><th class="num">BERAT (KG)</th><th class="num">TOTAL HARGA</th><th></th></tr></thead>
+        <table data-no-sort>
+            <thead><tr>
+                <x-sort-th :sort="$sort" by="no">NO. KONFIRMASI</x-sort-th>
+                <x-sort-th :sort="$sort" by="date">TANGGAL</x-sort-th>
+                <x-sort-th :sort="$sort" by="expedition">EKSPEDISI</x-sort-th>
+                <x-sort-th :sort="$sort" by="items" class="num">KIRIMAN</x-sort-th>
+                <x-sort-th :sort="$sort" by="packages" class="num">PAKET</x-sort-th>
+                <x-sort-th :sort="$sort" by="weight" class="num">BERAT (KG)</x-sort-th>
+                <x-sort-th :sort="$sort" by="amount" class="num">TOTAL HARGA</x-sort-th>
+                <th></th>
+            </tr></thead>
             <tbody>
             @forelse ($rows as $c)
                 <tr>

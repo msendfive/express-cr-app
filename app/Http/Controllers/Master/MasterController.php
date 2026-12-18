@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Master;
 
 use App\Http\Controllers\Controller;
+use App\Support\TableSort;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\Request;
@@ -24,6 +25,18 @@ abstract class MasterController extends Controller
 
     /** @return array<string,string> kolom => jenis format ('rupiah') untuk tabel daftar */
     protected function formats(): array
+    {
+        return [];
+    }
+
+    /**
+     * Kolom daftar yang diurutkan di server (seluruh data, bukan per halaman): kunci = nama kolom di columns()
+     * (atau 'is_active' untuk STATUS) => aturan urut dari App\Support\TableSort. Kosong = tabel memakai
+     * pengurutan JavaScript per halaman seperti sebelumnya.
+     *
+     * @return array<string, \Closure>
+     */
+    protected function sortable(): array
     {
         return [];
     }
@@ -76,6 +89,7 @@ abstract class MasterController extends Controller
     {
         $this->allow('view');
         $q = ($this->model())::query()->with($this->with());
+        $sort = TableSort::from($request, $this->sortable());
 
         if ($s = $request->query('q')) {
             $q->where(function ($w) use ($s) {
@@ -87,7 +101,8 @@ abstract class MasterController extends Controller
 
         return view('master.index', [
             'm' => $this->meta(),
-            'rows' => $q->orderBy($this->searchable()[0])->paginate(15)->withQueryString(),
+            'sort' => $sort,
+            'rows' => $sort->apply($q, fn ($q) => $q->orderBy($this->searchable()[0]))->paginate(15)->withQueryString(),
         ]);
     }
 

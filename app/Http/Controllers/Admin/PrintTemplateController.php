@@ -131,6 +131,13 @@ class PrintTemplateController extends Controller
             'fields.*.w' => ['required', 'numeric', 'between:5,1000'],
             'fields.*.size' => ['required', 'numeric', 'between:5,48'],
             'background' => ['nullable', 'file', 'mimes:jpg,jpeg,png,webp', 'max:2048'],
+            'sheet_cols' => ['nullable', 'integer', 'between:1,6'],
+            'sheet_rows' => ['nullable', 'integer', 'between:1,30'],
+            'gap_x' => ['nullable', 'numeric', 'between:0,50'],
+            'gap_y' => ['nullable', 'numeric', 'between:0,50'],
+            'margin_left' => ['nullable', 'numeric', 'between:0,100'],
+            'margin_top' => ['nullable', 'numeric', 'between:0,100'],
+            'sheet_page' => ['nullable', Rule::in(array_keys(PrintTemplate::SHEET_PAGES))],
         ], [
             'background.max' => 'Gambar latar maksimal 2 MB.',
             'background.mimes' => 'Gambar latar harus berformat JPG, PNG, atau WebP.',
@@ -138,6 +145,9 @@ class PrintTemplateController extends Controller
         ], [
             'width_mm' => 'Lebar kertas', 'height_mm' => 'Tinggi kertas',
             'offset_x' => 'Geser horizontal', 'offset_y' => 'Geser vertikal',
+            'sheet_cols' => 'Label per baris', 'sheet_rows' => 'Baris per lembar',
+            'gap_x' => 'Jarak antar kolom', 'gap_y' => 'Jarak antar baris',
+            'margin_left' => 'Margin kiri', 'margin_top' => 'Margin atas', 'sheet_page' => 'Ukuran lembar',
         ]);
 
         $fields = [];
@@ -155,6 +165,28 @@ class PrintTemplateController extends Controller
         }
 
         $custom = $data['paper'] === 'Custom';
+
+        // Susunan lembar hanya untuk label; jenis lain selalu satu per halaman.
+        $sheet = $type === 'label' ? [
+            'sheet_cols' => (int) ($data['sheet_cols'] ?? 1), 'sheet_rows' => (int) ($data['sheet_rows'] ?? 1),
+            'gap_x' => round((float) ($data['gap_x'] ?? 0), 1), 'gap_y' => round((float) ($data['gap_y'] ?? 0), 1),
+            'margin_left' => round((float) ($data['margin_left'] ?? 0), 1), 'margin_top' => round((float) ($data['margin_top'] ?? 0), 1),
+            'sheet_page' => $data['sheet_page'] ?? 'auto',
+        ] : [
+            'sheet_cols' => 1, 'sheet_rows' => 1, 'gap_x' => 0, 'gap_y' => 0, 'margin_left' => 0, 'margin_top' => 0, 'sheet_page' => 'auto',
+        ];
+
+        $probe = new PrintTemplate([
+            'type' => $type, 'paper' => $data['paper'], 'orientation' => $data['orientation'],
+            'width_mm' => $custom ? $data['width_mm'] : null, 'height_mm' => $custom ? $data['height_mm'] : null,
+        ] + $sheet);
+        if ($probe->isGrid() && $probe->sheet_page === 'A4') {
+            [$fw, $fh] = $probe->footprint();
+            if ($fw > 210.05 || $fh > 297.05) {
+                return back()->withInput()->withErrors(['sheet_page' => "Susunan label ({$fw} × {$fh} mm) melebihi kertas A4 (210 × 297 mm). Kurangi jumlah kolom/baris, jarak, atau margin."]);
+            }
+        }
+
         $applyAll = $expedition === null && ! $direct && $request->boolean('apply_all');
         $reset = 0;
 
@@ -181,7 +213,7 @@ class PrintTemplateController extends Controller
             }
         }
 
-        DB::transaction(function () use ($expedition, $direct, $type, $data, $custom, $request, $fields, $applyAll, $bg, &$reset, &$trash) {
+        DB::transaction(function () use ($expedition, $direct, $type, $data, $custom, $request, $fields, $sheet, $applyAll, $bg, &$reset, &$trash) {
             PrintTemplate::updateOrCreate(
                 ['expedition_id' => $expedition?->id, 'for_direct' => $direct, 'type' => $type],
                 [
@@ -191,7 +223,7 @@ class PrintTemplateController extends Controller
                     'with_captions' => $request->boolean('with_captions'),
                     'fields' => $fields,
                     'background_path' => $bg,
-                ],
+                ] + $sheet,
             );
 
             // Terapkan ke semua ekspedisi: buang template khusus ekspedisi (jenis ini) supaya semuanya mengikuti default.

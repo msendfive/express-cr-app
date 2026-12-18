@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Master;
 use App\Enums\Area;
 use App\Models\Contact;
 use App\Models\Sender;
+use App\Support\TableSort;
 use Illuminate\Validation\Rule;
 
 class ContactController extends MasterController
@@ -13,8 +14,22 @@ class ContactController extends MasterController
     protected function title(): string { return 'Kontak'; }
     protected function route(): string { return 'contacts'; }
     protected function perm(): string { return 'contacts'; }
-    protected function columns(): array { return ['code' => 'Kode', 'destination_code' => 'Tujuan', 'name' => 'Nama', 'city' => 'Kota', 'phone' => 'Telepon']; }
-    protected function searchable(): array { return ['code', 'name', 'destination_code', 'city']; }
+    protected function columns(): array { return ['code' => 'Kode', 'destination_code' => 'Tujuan', 'name' => 'Nama', 'contact_name' => 'Kontak (PIC)', 'city' => 'Kota', 'phone' => 'Telepon']; }
+    protected function searchable(): array { return ['code', 'name', 'contact_name', 'destination_code', 'city']; }
+
+    protected function sortable(): array
+    {
+        return [
+            'code' => TableSort::text('code'),
+            'destination_code' => TableSort::text('destination_code'),
+            'name' => TableSort::text('name'),
+            'contact_name' => TableSort::text('contact_name'),
+            'city' => TableSort::text('city'),
+            'phone' => TableSort::text('phone'),
+            // STATUS: Aktif lebih dulu saat naik (sama dengan urutan abjad labelnya).
+            'is_active' => TableSort::custom(fn ($q, $w) => 'case when '.$w('contacts.is_active').' then 0 else 1 end', text: false),
+        ];
+    }
 
     protected function fields(): array
     {
@@ -42,7 +57,7 @@ class ContactController extends MasterController
     {
         return [
             'code' => ['required', 'max:10', Rule::unique('contacts', 'code')->ignore($id)],
-            'destination_code' => ['nullable', 'max:10'],
+            'destination_code' => ['nullable', 'max:20'],  // data lama punya kode tujuan sampai 20 karakter
             'name' => ['required', 'max:150'],
             'contact_name' => ['nullable', 'max:255'],
             'address' => ['nullable'],

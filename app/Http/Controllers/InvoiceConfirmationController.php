@@ -5,7 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\ShipmentStatus;
 use App\Models\{CompanyProfile, Expedition, InvoiceConfirmation, Sender, Shipment};
 use App\Services\InvoiceConfirmationService;
-use App\Support\{PdfRenderer, SpreadsheetExporter};
+use App\Support\{PdfRenderer, SpreadsheetExporter, TableSort};
 use Illuminate\Http\Request;
 use Illuminate\Support\Collection;
 
@@ -64,14 +64,33 @@ class InvoiceConfirmationController extends Controller
             return $this->export($export, $f);
         }
 
+        $sort = TableSort::from($request, $this->sortColumns());
+
         return view('invoice-confirmations.index', [
-            'rows' => $this->filtered($f)->with('expedition')->withCount('items')
-                ->orderByDesc('confirmed_date')->orderByDesc('id')->paginate(15)->withQueryString(),
+            'sort' => $sort,
+            'rows' => $sort->apply(
+                $this->filtered($f)->with('expedition')->withCount('items'),
+                fn ($q) => $q->orderByDesc('confirmed_date')->orderByDesc('id')
+            )->paginate(15)->withQueryString(),
             'totals' => $this->totals($f),
             'f' => $f,
             'expeditions' => Expedition::orderBy('name')->pluck('name', 'id'),
             'companies' => $this->companyOptions(),
         ]);
+    }
+
+    /** Kolom daftar yang bisa diurutkan: kunci di URL (?sort=) => aturan urut. */
+    private function sortColumns(): array
+    {
+        return [
+            'no' => TableSort::text('confirmation_no'),
+            'date' => TableSort::column('confirmed_date', then: 'id'),
+            'expedition' => TableSort::through('expedition_id', 'expeditions', 'name'),
+            'items' => TableSort::alias('items_count'),
+            'packages' => TableSort::column('total_packages'),
+            'weight' => TableSort::column('total_weight'),
+            'amount' => TableSort::column('total_amount'),
+        ];
     }
 
     /** Pilihan filter perusahaan; "Pribadi" muncul bila ada pengirim pribadi. */

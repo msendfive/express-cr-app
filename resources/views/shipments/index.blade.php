@@ -13,6 +13,7 @@
 
 <div class="panel filter-panel" style="margin-bottom:20px">
     <form method="GET" class="filters" style="margin-bottom:0">
+        {{ $sort->hidden() }}
         <div class="range">
             <input type="date" class="input" name="date_from" value="{{ $filters['date_from'] }}">
             <span>s/d</span>
@@ -53,14 +54,33 @@
 </div>
 
 <div class="panel shipment-table-panel">
+    @php $canPrintLabels = auth()->user()->can('shipments.print'); @endphp
+    @if ($canPrintLabels)
+        <div id="labelBar" style="display:none;gap:14px;align-items:center;flex-wrap:wrap;padding:10px 14px;background:#eff6ff;border-bottom:1px solid #bfdbfe">
+            <span><strong id="selCount">0</strong> pengiriman dipilih</span>
+            <label class="chk">Mulai dari label ke- <input class="input" type="number" id="labelStart" min="1" max="500" value="1" style="width:72px;display:inline-block"></label>
+            <button type="button" class="btn btn-solid" id="labelPrint">Cetak label terpilih</button>
+            <button type="button" class="btn btn-outline" id="selClear">Batal pilih</button>
+        </div>
+    @endif
     <div class="table-wrap">
-        <table>
+        <table data-no-sort>
             <thead><tr>
-                <th>TANGGAL</th><th>NO. TRANSAKSI</th><th>PENGIRIM</th>@if ($companies->count() > 1)<th class="wrap">PERUSAHAAN</th>@endif<th class="wrap">PENERIMA</th><th class="wrap">EKSPEDISI</th><th class="wrap">NO. RESI</th><th>STATUS</th><th></th>
+                @if ($canPrintLabels)<th style="width:34px"><input type="checkbox" id="selAll" title="Pilih semua di halaman ini" aria-label="Pilih semua di halaman ini"></th>@endif
+                <x-sort-th :sort="$sort" by="date">TANGGAL</x-sort-th>
+                <x-sort-th :sort="$sort" by="no">NO. TRANSAKSI</x-sort-th>
+                <x-sort-th :sort="$sort" by="sender">PENGIRIM</x-sort-th>
+                @if ($companies->count() > 1)<x-sort-th :sort="$sort" by="company" class="wrap">PERUSAHAAN</x-sort-th>@endif
+                <x-sort-th :sort="$sort" by="recipient" class="wrap">PENERIMA</x-sort-th>
+                <x-sort-th :sort="$sort" by="expedition" class="wrap">EKSPEDISI</x-sort-th>
+                <x-sort-th :sort="$sort" by="tracking" class="wrap">NO. RESI</x-sort-th>
+                <x-sort-th :sort="$sort" by="status">STATUS</x-sort-th>
+                <th></th>
             </tr></thead>
             <tbody>
             @forelse ($shipments as $s)
                 <tr>
+                    @if ($canPrintLabels)<td><input type="checkbox" class="sel" value="{{ $s->id }}" aria-label="Pilih {{ $s->transaction_no }}"></td>@endif
                     <td>{{ $s->transaction_date->format('d M Y') }}</td>
                     <td class="doc-id"><a class="link" href="{{ route('shipments.show', $s) }}">{{ $s->transaction_no }}</a></td>
                     <td>{{ $s->sender?->name }}</td>
@@ -102,7 +122,7 @@
                     </div></td>
                 </tr>
             @empty
-                <tr><td colspan="{{ $companies->count() > 1 ? 9 : 8 }}" class="empty">Tidak ada data pada filter ini.</td></tr>
+                <tr><td colspan="{{ ($companies->count() > 1 ? 9 : 8) + ($canPrintLabels ? 1 : 0) }}" class="empty">Tidak ada data pada filter ini.</td></tr>
             @endforelse
             </tbody>
         </table>
@@ -123,5 +143,32 @@ document.addEventListener('click', function (e) {
     try { document.execCommand('copy'); } catch (err) {}
     t.remove();
 });
+
+// Pilih beberapa pengiriman (halaman ini) lalu cetak labelnya sekaligus; urutan label = urutan baris di tabel.
+(function () {
+    const bar = document.getElementById('labelBar');
+    if (!bar) return;
+    const boxes = () => Array.from(document.querySelectorAll('input.sel'));
+    const all = document.getElementById('selAll'), count = document.getElementById('selCount');
+    function sync() {
+        const on = boxes().filter(b => b.checked);
+        count.textContent = on.length;
+        bar.style.display = on.length ? 'flex' : 'none';
+        all.checked = on.length > 0 && on.length === boxes().length;
+        all.indeterminate = on.length > 0 && on.length < boxes().length;
+    }
+    document.addEventListener('change', function (e) {
+        if (e.target === all) boxes().forEach(b => { b.checked = all.checked; });
+        if (e.target === all || e.target.classList.contains('sel')) sync();
+    });
+    document.getElementById('selClear').addEventListener('click', function () { boxes().forEach(b => { b.checked = false; }); sync(); });
+    document.getElementById('labelPrint').addEventListener('click', function () {
+        const ids = boxes().filter(b => b.checked).map(b => b.value);
+        if (!ids.length) return;
+        const start = Math.max(1, parseInt(document.getElementById('labelStart').value, 10) || 1);
+        window.open(@js(route('shipments.print-labels')) + '?' + ids.map(id => 'ids[]=' + encodeURIComponent(id)).join('&') + '&start=' + start, '_blank');
+    });
+    sync();
+})();
 </script>
 @endsection

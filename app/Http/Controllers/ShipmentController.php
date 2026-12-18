@@ -6,7 +6,7 @@ use App\Enums\{DeliveryMode, ItemType, PaymentMethod, ServiceType, ShipmentStatu
 use App\Http\Requests\ShipmentRequest;
 use App\Models\{CompanyProfile, Contact, Expedition, Sender, Shipment};
 use App\Services\TransactionNumberGenerator;
-use App\Support\{PdfRenderer, SpreadsheetExporter};
+use App\Support\{PdfRenderer, SpreadsheetExporter, TableSort};
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 
@@ -40,10 +40,15 @@ class ShipmentController extends Controller
             return $this->export($export, $filters);
         }
 
+        $sort = TableSort::from($request, $this->sortColumns());
+
         return view('shipments.index', [
             'filters' => $filters,
-            'shipments' => Shipment::with(['sender.company', 'expedition'])->filter($filters)
-                ->orderByDesc('transaction_date')->orderByDesc('id')->paginate(15)->withQueryString(),
+            'sort' => $sort,
+            'shipments' => $sort->apply(
+                Shipment::with(['sender.company', 'expedition'])->filter($filters),
+                fn ($q) => $q->orderByDesc('transaction_date')->orderByDesc('id')
+            )->paginate(15)->withQueryString(),
             'totals' => Shipment::filter($filters)
                 ->selectRaw('count(*) as c, coalesce(sum(quantity),0) as q, coalesce(sum(weight_kg),0) as w')->first(),
             'expeditions' => Expedition::orderBy('name')->pluck('name', 'id'),
@@ -51,6 +56,33 @@ class ShipmentController extends Controller
             'companies' => $this->companyOptions(),
             'statuses' => ShipmentStatus::cases(),
         ]);
+    }
+
+    /**
+     * Kolom daftar yang bisa diurutkan: kunci di URL (?sort=) => aturan urut.
+     * Urutannya mengikuti isi sel yang tampil (mis. Ekspedisi "Antar Langsung", Status menurut labelnya).
+     */
+    private function sortColumns(): array
+    {
+        return [
+            'date' => TableSort::column('transaction_date', then: 'id'),
+            'no' => TableSort::text('transaction_no'),
+            'sender' => TableSort::through('sender_id', 'senders', 'name'),
+            'company' => TableSort::custom(fn ($q, $w) => sprintf(
+                '(select case when %s then %s else (select %s from %s where %s = %s) end from %s where %s = %s)',
+                $w('senders.is_personal'), TableSort::literal(Shipment::PERSONAL_LABEL),
+                $w('company_profiles.name'), $w('company_profiles'), $w('company_profiles.id'), $w('senders.company_id'),
+                $w('senders'), $w('senders.id'), $w('shipments.sender_id')
+            )),
+            'recipient' => TableSort::text('recipient_name'),
+            'expedition' => TableSort::custom(fn ($q, $w) => sprintf(
+                'case when %s = %s then %s else (select %s from %s where %s = %s) end',
+                $w('shipments.delivery_mode'), TableSort::literal(DeliveryMode::Direct->value), TableSort::literal(Shipment::DIRECT_LABEL),
+                $w('expeditions.name'), $w('expeditions'), $w('expeditions.id'), $w('shipments.expedition_id')
+            )),
+            'tracking' => TableSort::text('tracking_no'),
+            'status' => TableSort::labels('status', ShipmentStatus::cases()),
+        ];
     }
 
     private function export(string $type, array $filters)

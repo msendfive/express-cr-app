@@ -8,14 +8,19 @@
 @if (! empty($m['extra']))@include($m['extra'])@endif
 <div class="panel">
     <form method="GET" class="toolbar">
+        {{ $sort->hidden() }}
         <input class="input" name="q" value="{{ request('q') }}" placeholder="Cari...">
         <button class="btn btn-outline">Cari</button>
     </form>
     <div class="table-wrap">
-        <table>
+        {{-- Tabel yang diurutkan di server (seluruh data) tidak memakai pengurutan JavaScript per halaman. --}}
+        <table @if ($sort->enabled()) data-no-sort @endif>
             <thead><tr>
-                @foreach ($m['columns'] as $label)<th>{{ strtoupper($label) }}</th>@endforeach
-                <th>STATUS</th><th></th>
+                @foreach ($m['columns'] as $col => $label)
+                    @if ($sort->has($col))<x-sort-th :sort="$sort" :by="$col">{{ strtoupper($label) }}</x-sort-th>@else<th>{{ strtoupper($label) }}</th>@endif
+                @endforeach
+                @if ($sort->has('is_active'))<x-sort-th :sort="$sort" by="is_active">STATUS</x-sort-th>@else<th>STATUS</th>@endif
+                <th></th>
             </tr></thead>
             <tbody>
             @forelse ($rows as $row)
